@@ -10,13 +10,16 @@ import { buildTree } from "../build/outputs.ts";
 import { fromCwd } from "../build/paths.ts";
 import { fileKey, isOwned } from "../build/tree.ts";
 import type { Tree } from "../build/tree.ts";
+import { Layout } from "../layout.ts";
 import { errorMessage, exitWith, setExitCode } from "../messages.ts";
 import { ProjectSourceError } from "../pbip/errors.ts";
 import { findProject } from "../pbip/project.ts";
-import { modelTmdl, reportFiles } from "./files.ts";
+import { fieldCounts, renderFields, sameFields } from "./fields.ts";
+import { modelTmdl, readTextFile, readTmdlFolder, reportFiles, writeTextFile } from "./files.ts";
 import { findNode, modelGraph } from "./graph.ts";
 import { checkMessage, lineageMessage, lookupMessage, treeMessage, unusedMessage } from "./messages.ts";
 import type { ModelSource } from "./messages.ts";
+import { parseModel } from "./tmdl.ts";
 
 const SOURCE_HELP = [
 	"Use either --pbip for a PBIP folder or .pbip file, or --config for a config file.",
@@ -104,6 +107,28 @@ const CHECK_HELP = helpText([
 	...NAMES_HELP,
 ]);
 
+const GENERATE_HELP = helpText([
+	"Write the typed field catalog of the model to src/fields.ts.",
+	"The file holds tables, measures, columns, hierarchies, levels, dateHierarchies, dateLevels and calculationItems.",
+	"Every value comes from the pbirkit/expr helpers, so a visual uses measures.netSales or columns.customer.city.",
+	"A calculation item is a plain string, the item name, so it goes in the values of inValues.",
+	"Hidden items are in the file. Auto date tables come through dateHierarchies and dateLevels.",
+	"",
+	"Keys are camelCase. The symbols %, # and & become Pct, Count and And. A key that starts with a digit gets _ in front.",
+	"When two names give the same key, both keys get a hash suffix, so neither one keeps the plain key.",
+	"",
+	"Use --pbip for a PBIP folder or .pbip file, or --model for a folder of TMDL files.",
+	"Without either flag, the command reads ./model.",
+	"",
+	"Lines use tabs and wrap at 120 columns, as vp fmt does in the example project.",
+	"The command compares the code, not the layout. After a format pass, the file is still up to date.",
+	"",
+	"Exit codes: 0 done or up to date, 1 the file is stale with --check, 2 error.",
+	"",
+	"The command takes no --config. pbirkit.config.ts loads the pages, and the pages load the field file.",
+	"A stale field file can break that load, and then the command could not fix it.",
+]);
+
 const flags = {
 	config: Flag.String("config").pipe(
 		Flag.withAlias("c"),
@@ -111,6 +136,22 @@ const flags = {
 		Flag.withDescription("Config file of the project (defaults to pbirkit.config.ts)"),
 	),
 	pbip: Flag.String("pbip").pipe(Flag.optional, Flag.withDescription("PBIP project folder or .pbip file")),
+};
+
+const generateFlags = {
+	pbip: Flag.String("pbip").pipe(Flag.optional, Flag.withDescription("PBIP project folder or .pbip file")),
+	model: Flag.String("model").pipe(
+		Flag.optional,
+		Flag.withDescription("Folder that holds the .tmdl files of the model (defaults to model)"),
+	),
+	out: Flag.String("out").pipe(
+		Flag.optional,
+		Flag.withDescription("File for the field catalog (defaults to src/fields.ts)"),
+	),
+	check: Flag.Boolean("check").pipe(
+		Flag.withDefault(false),
+		Flag.withDescription("Check the file against the model, and write nothing"),
+	),
 };
 
 const MODEL_BIM =
@@ -201,6 +242,82 @@ const withSource = (
 				Effect.catch((error) => exitWith(2)(errorMessage(command)(error))),
 			);
 
+const projectTmdl = Effect.fnUntraced(function* (pbip: string) {
+	const path = yield* Path.Path;
+
+	const project = yield* findProject(pbip);
+	if (project.model === undefined) return yield* new ProjectSourceError({ path: pbip, detail: NO_MODEL });
+
+	return yield* requireTmdl(
+		project.tree,
+		project.model,
+		fromCwd(path, path.join(project.root, project.model, "definition")),
+	);
+});
+
+const fieldsState = (existing: Option.Option<string>, rendered: string): "same" | "missing" | "stale" =>
+	Option.match(existing, {
+		onNone: () => "missing",
+		onSome: (text) => (sameFields(text, rendered) ? "same" : "stale"),
+	});
+
+const runGenerate = Effect.fnUntraced(function* ({
+	pbip,
+	model,
+	out: outFlag,
+	check,
+}: Command.Command.Config.Infer<typeof generateFlags>) {
+	const path = yield* Path.Path;
+
+	const files = yield* Option.match(pbip, {
+		onNone: () => readTmdlFolder(path.resolve(Option.getOrElse(model, () => Layout.model))),
+		onSome: projectTmdl,
+	});
+	const out = path.resolve(Option.getOrElse(outFlag, () => Layout.fields));
+	const shown = fromCwd(path, out);
+	const parsed = parseModel(files);
+	const rendered = renderFields(parsed);
+	const state = fieldsState(yield* readTextFile(out), rendered);
+
+	if (state === "same") return yield* Console.log(`model generate: ${shown} is up to date`);
+	if (check)
+		return yield* Effect.andThen(
+			Console.log(
+				`model generate: ${shown} ${state === "missing" ? "does not exist" : "does not match the model"}. Run the command again without --check.`,
+			),
+			setExitCode(1),
+		);
+
+	yield* writeTextFile(out, rendered);
+	const counts = fieldCounts(parsed);
+	return yield* Console.log(
+		`model generate: wrote ${shown} (${counts.tables} tables, ${counts.measures} measures, ${counts.columns} columns)`,
+	);
+});
+
+const generate = Command.make("generate", generateFlags, (input) =>
+	Option.isSome(input.model) && Option.isSome(input.pbip)
+		? exitWith(2)("[ERROR] model generate: --model and --pbip are mutually exclusive")
+		: runGenerate(input).pipe(Effect.catch((error) => exitWith(2)(errorMessage("model generate")(error)))),
+).pipe(
+	Command.withDescription(GENERATE_HELP),
+	Command.withShortDescription("Write the typed field catalog of the model"),
+	Command.withExamples(({ commandPath }) => [
+		{
+			command: commandPath.join(" "),
+			description: "Write src/fields.ts from the model folder in this folder",
+		},
+		{
+			command: `${commandPath.join(" ")} --pbip ./project`,
+			description: "Write src/fields.ts from a PBIP project",
+		},
+		{
+			command: `${commandPath.join(" ")} --check`,
+			description: "Check that src/fields.ts matches the model",
+		},
+	]),
+);
+
 const tree = Command.make("tree", flags, (input) =>
 	withSource("model tree", input, (source) => Console.log(treeMessage(source))),
 ).pipe(
@@ -263,5 +380,5 @@ const check = Command.make("check", flags, (input) =>
 
 export const model = Command.make("model").pipe(
 	Command.withDescription("Read the semantic model: its items, their lineage, and what nothing uses"),
-	Command.withSubcommands([tree, lineage, unused, check]),
+	Command.withSubcommands([tree, lineage, unused, check, generate]),
 );

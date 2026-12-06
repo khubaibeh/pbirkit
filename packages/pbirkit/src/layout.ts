@@ -29,6 +29,7 @@ export const Layout = {
 	staticFolder: STATIC,
 	model: MODEL,
 	ids: `${SOURCES}/ids.ts`,
+	fields: `${SOURCES}/fields.ts`,
 	palette: `${SOURCES}/palette.ts`,
 	resources: `${SOURCES}/resources.ts`,
 	pages: `${PAGES}/${INDEX}`,
