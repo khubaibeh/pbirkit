@@ -48,6 +48,7 @@ One package holds the `pbirkit` command and every module that a report imports.
 - **Build:** `pbirkit build` writes the PBIP project. It keeps the edits that someone saved in Desktop and lists them for a port back to TS.
 - **Import:** `pbirkit import` turns an existing PBIP project into a TS project that rebuilds the same JSON.
 - **Inspect:** `pbirkit tree` prints the pages, visuals and bookmarks of a config or a PBIP folder.
+- **Read the model:** `pbirkit model` lists the model items, traces the lineage of one item, and finds unused items and broken references. `pbirkit model generate` writes the typed field catalog.
 - **Compare:** `pbirkit diff` compares the TS build with a PBIP folder, by JSON meaning or by exact bytes.
 - **Look up:** `pbirkit visual` lists the roles, objects and properties of each built-in visual.
 - **Drive Desktop (Windows):** `pbirkit desktop` opens, reloads and screenshots the report.

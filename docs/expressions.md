@@ -58,14 +58,25 @@ query: { queryState: { Data: role(project(measure("Sales", "Revenue"))) } },
 | `variation("Orders", "Variation", "OrderDate")` | the Auto date/time variation of a date column. Wrap it in `hierarchy` and `level` to reach a level.          |
 | `entity("Sales")`, `alias("s")`                 | the source of a field: a table, or a query alias                                                             |
 
-Define each field once and reuse it. A typed field list in one module keeps names in one place:
+Run `pbirkit model generate` to write the typed field catalog to `src/fields.ts`. The file holds every table, measure, column, hierarchy, level and calculation item:
 
 ```ts
-export const measures = {
-	revenue: measure("Sales", "Revenue"),
-	growth: measure("Sales", "Revenue YoY %"),
-} as const;
+const revenue = measures.netSales;
+const city = columns.customer.city;
+const year = levels.date.calendar.year;
+const orderYear = dateLevels.orders.orderDate.year;
+const ytd = inValues(columns.timeIntelligence.name, [calculationItems.timeIntelligence.ytd]);
 ```
+
+Never write a table or field name by hand. Run `pbirkit model generate` after each model change.
+
+The checks work at three levels:
+
+- **The type check** rejects a key that the file lacks, such as `columns.sales.regoin`. It also rejects a block that names a table key that `tables` lacks.
+- **`pbirkit model generate --check`** fails when the file no longer matches the model.
+- **The build** warns about each report field that the model lacks, even when a page writes `col("Sales", "Amount")` by hand. Set `model.fields` to `"strict"` to turn the warnings into errors.
+
+`pbirkit import --idiomatic` writes these members in the imported pages too.
 
 Type a field parameter of a builder as `ColumnExpression`, `MeasureExpression` or a union of both, from `pbirkit/expr`.
 

@@ -9,6 +9,7 @@ Look up a command, a config field, a module, an error or a limit here. The other
   - [import](#import)
   - [diff](#diff)
   - [tree](#tree)
+  - [model tree, lineage, unused, check, generate](#model-tree-lineage-unused-check-generate)
   - [visual](#visual)
   - [desktop](#desktop)
 - [Config](#config)
@@ -54,13 +55,13 @@ Exit codes: `0` built, `1` error.
 pbirkit import [SOURCE] [-o DIR] [--force] [--idiomatic] [--grouped] [--cache]
 ```
 
-Turns a PBIP project folder or `.pbip` file into a TS project. See [workflow.md](workflow.md#import-a-report).
+Turns a PBIP project folder or `.pbip` file into a TS project. See [workflow.md](workflow.md#import-a-report). When the model is in TMDL, the import also writes the field catalog to `src/fields.ts`. With `--idiomatic`, pages then read model fields from it, such as `measures.netSales`. A field that the model lacks keeps its helper call, such as `col("Sales", "Old")`.
 
 | Flag          | Does                                                                                                                                    |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `-o DIR`      | the folder for the new project                                                                                                          |
 | `--force`     | replaces the files that an earlier import wrote. It never touches other files.                                                          |
-| `--idiomatic` | recommended. Writes `pbirkit/expr` helpers where they rebuild the same JSON.                                                            |
+| `--idiomatic` | recommended. Writes `pbirkit/expr` helpers where they rebuild the same JSON, and fields from `src/fields.ts`.                           |
 | `--grouped`   | writes one module per visual under `src/pages/<page>/visuals/`, with groups as folders. Without it, each page module holds its visuals. |
 | `--cache`     | copies the data cache to `model/.pbi/cache.abf` and sets `model.cache`, so the first build has data                                     |
 
@@ -98,6 +99,62 @@ Prints the pages, visuals, groups and bookmarks, one per line:
 - Marks: `-> <page>`, `[hidden]`, `[raw]`, `[no such page]`, `[saved on <page>, does not switch page]`.
 
 The command skips the config checks, so it works on a project that fails `build`.
+
+### model tree, lineage, unused, check, generate
+
+```sh
+pbirkit model tree     [-c FILE | --pbip DIR_OR_PBIP]
+pbirkit model lineage  [-c FILE | --pbip DIR_OR_PBIP] ITEM
+pbirkit model unused   [-c FILE | --pbip DIR_OR_PBIP]
+pbirkit model check    [-c FILE | --pbip DIR_OR_PBIP]
+pbirkit model generate [--pbip DIR_OR_PBIP | --model DIR] [--out FILE] [--check]
+```
+
+Reads the TMDL files of the model and the JSON files of the report.
+
+- `tree` lists the tables, columns, measures, hierarchies, relationships, roles, expressions and functions. Each line counts the items that use it, such as `(2 visuals, 3 measures)`.
+- `lineage` shows what one item uses, down to the source expressions, and what uses it, up to the visuals.
+- `unused` lists the items that nothing uses, with the file and line of each.
+- `check` lists the references that do not resolve, such as a visual field or a DAX name that the model lacks.
+- `generate` writes the typed field catalog to `src/fields.ts`. The file exports `tables`, `measures`, `columns`, `hierarchies`, `levels`, `dateHierarchies`, `dateLevels` and `calculationItems`. A calculation item is the item name as a plain string, for the values of `inValues`. Hidden items are in the file, and auto date tables come through `dateHierarchies` and `dateLevels`.
+
+The file names each table once, in `defineTables`. Every other block points to those table keys:
+
+```ts
+export const tables = defineTables({ measures: "_Measures", sales: "Sales" });
+
+export const measures = {
+	netSales: measure(tables.measures, "Net Sales"),
+} as const satisfies Record<string, MeasureExpression<TableRef<typeof tables>>>;
+
+export const columns = defineColumns(tables, { sales: { amount: "Amount" } });
+```
+
+`defineColumns`, `defineHierarchies` and `defineCalculationItems` take table keys. `defineDateHierarchies` takes table keys and then column keys from `columns`. A key that does not exist fails the type check, and so does a duplicate key. The type check cannot see the model, so the name strings depend on `--check` and on the build.
+
+Keys are camelCase. The symbols `%`, `#` and `&` become `Pct`, `Count` and `And`. A key that starts with a digit gets `_` in front. When two names give the same key, both keys get a hash suffix, so neither one keeps the plain key.
+
+`generate` reads `./model` without a flag, the TMDL files of `--pbip`, or every `.tmdl` file under `--model`. `--out` sets the file. `--check` writes nothing and exits `1` when the file is missing or does not match the model. To fix it, run the same command without `--check`.
+
+The file uses tabs and wraps lines at 120 columns, as `vp fmt` does in the example project. The check compares the code, not the layout, so the file stays up to date after a format pass.
+
+`generate` takes no `--config`, because `pbirkit.config.ts` loads the pages, the pages load the field file, and a stale field file could break that load.
+
+`ITEM` is `Table[Name]`, `'Table Name'[Name]`, `[Name]`, or the plain name of a table, an expression, a function or a role.
+
+An item is in use when a visual, a page, a bookmark, a report filter, a role or a perspective reaches it. The path can run through measures, calculated columns and tables, sort columns, hierarchies, relationships and Power Query steps. A relationship counts when it joins tables in use, directly or through other tables. A table in use keeps one column, since a table cannot lose all its columns.
+
+Run `check` before `unused`. A reference that does not resolve can hide a real use, so `unused` warns when `check` has problems.
+
+Marks: `[hidden]`, `[calculated]`, `[inactive]`, `[auto date]`, `[unused]`, `[used only by unused]`.
+
+- The scan of DAX and M is light, so a few links can be wrong or missing.
+- The commands do not see other reports on the same model, DAX queries, or tools such as Excel. Check those before you remove an item.
+- The commands skip the config checks, so they work on a project that fails `build`.
+- They read TMDL only, not `model.bim`, and PBIR only, not the legacy `report.json`.
+- They do not read translations in `cultures/*.tmdl`.
+
+Exit codes: `0` done or up to date, `1` problems (`check`) or a stale file (`generate --check`), `2` error or unknown item.
 
 ### visual
 
@@ -177,8 +234,16 @@ Many fields take a typed object or a `URL` to a JSON file. The build copies a UR
 | `cache`                                      | a seed for `.pbi/cache.abf`, Desktop's data cache      |
 | `modelReference`                             | `modelReference.json`, for Analysis Services models    |
 | `files`, `desktopOwned`                      | the same as on `report`                                |
+| `fields`                                     | `"warn"` (the default) or `"strict"`. See below.       |
 
 Set exactly one of `model` and `report.pbir.datasetReference.byConnection`. The check fails on both, and on neither.
+
+When the model is in TMDL, each build checks two things before it writes:
+
+- `src/fields.ts` matches the model. A missing file passes, unless `fields` is `"strict"`.
+- Each field of a visual, page, bookmark or report filter is in the model. `pbirkit model check` lists the same problems.
+
+By default a problem prints a `[WARN]` line, and the build goes on. With `fields: "strict"`, each problem prints an `[ERROR]` line, and the build stops. It then writes nothing.
 
 ### Files
 
@@ -259,14 +324,18 @@ An `[ERROR]` line stops the build, and the build writes nothing. A `[WARN]` line
 
 ### Build messages
 
-| Message                                                  | Means and fix                                                                                                                                     |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[WARN] build: Desktop changes not in src yet`           | Desktop saved changes that src lacks. The build kept them. Port each one. See [workflow.md](workflow.md#port-desktop-edits).                      |
-| `[WARN] build: Desktop removed N parts of the model`     | A Desktop save dropped model parts that src still has. The build kept the Desktop version. Check them with `pbirkit diff`.                        |
-| `[ERROR] build: N files in dist can't be merged`         | src and Desktop changed the same lines. Run the `git diff` command that the message prints, then build with `--prefer src` or `--prefer desktop`. |
-| `... changed while the build ran`                        | A file changed during the build. Save in Desktop, then build again.                                                                               |
-| `... holds files whose names differ only in letter case` | Rename one of them. Windows cannot hold both.                                                                                                     |
-| `cannot throw away the Desktop changes`                  | The build cannot tell whether Desktop has the project open. Close Desktop, then build again.                                                      |
+| Message                                                                | Means and fix                                                                                                                                     |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[WARN] build: Desktop changes not in src yet`                         | Desktop saved changes that src lacks. The build kept them. Port each one. See [workflow.md](workflow.md#port-desktop-edits).                      |
+| `[WARN] build: Desktop removed N parts of the model`                   | A Desktop save dropped model parts that src still has. The build kept the Desktop version. Check them with `pbirkit diff`.                        |
+| `[WARN] build: src/fields.ts does not match the model`                 | The model changed after the last `pbirkit model generate`. Run it, then fix the type errors it brings.                                            |
+| `[WARN] build: visual ...: uses column ..., which is not in the model` | A field of the report is not in the model. Fix the field, or add it to the model.                                                                 |
+| `[WARN] build: skipped the field check`                                | The build could not read the report as PBIR. Save the project in Desktop with the PBIR format on.                                                 |
+| `[ERROR] build: src/fields.ts does not exist`                          | `model.fields` is `"strict"`. Run `pbirkit model generate`.                                                                                       |
+| `[ERROR] build: N files in dist can't be merged`                       | src and Desktop changed the same lines. Run the `git diff` command that the message prints, then build with `--prefer src` or `--prefer desktop`. |
+| `... changed while the build ran`                                      | A file changed during the build. Save in Desktop, then build again.                                                                               |
+| `... holds files whose names differ only in letter case`               | Rename one of them. Windows cannot hold both.                                                                                                     |
+| `cannot throw away the Desktop changes`                                | The build cannot tell whether Desktop has the project open. Close Desktop, then build again.                                                      |
 
 ## Limits
 

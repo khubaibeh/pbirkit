@@ -7,6 +7,7 @@ pbirkit builds the report from TS. It keeps the model as plain TMDL files and co
 ## Contents
 
 - [Model rules](#model-rules)
+- [Read the model](#read-the-model)
 - [The modeling MCP server](#the-modeling-mcp-server)
   - [Setup](#setup)
   - [Connect](#connect)
@@ -17,6 +18,20 @@ pbirkit builds the report from TS. It keeps the model as plain TMDL files and co
 - **Advise against Auto date/time.** It adds a hidden `LocalDateTable_*` table for each date column. Recommend that the person turn it off in Desktop and use one date table instead.
 - **Do not delete a `LocalDateTable_*` table by hand.** Visuals use these tables through `.Variation.Date Hierarchy`, so a deleted table breaks them. Move those visuals to the date table first, then turn off Auto date/time.
 - **Row-level security:** write the roles as TMDL, or create them through the MCP server. Only the person can publish the model and assign members to the roles.
+
+## Read the model
+
+Use `pbirkit model` to read the model before you change it. See [reference.md](reference.md#model-tree-lineage-unused-check-generate) for the flags.
+
+- **Before you change an item,** run `pbirkit model lineage ITEM`. It lists the measures, visuals and roles that the change reaches.
+- **Before you remove items,** run `pbirkit model check` and fix its problems. Then run `pbirkit model unused`. Remove the `[unused]` items first. An item marked `[used only by unused]` becomes unused once those go. Run the command again after each round.
+- **After a model change,** run `pbirkit model generate`. It rewrites `src/fields.ts`, so fix the type errors it brings.
+- **In CI,** run `pbirkit model generate --check`. Set `model.fields` to `"strict"` when a bad field must fail the build.
+- **After a change,** run `pbirkit model check`. It lists each visual field and DAX name that no longer resolves.
+- **Leave auto date tables to Desktop.** `unused` lists them apart. Turn off Auto date/time to drop them.
+- **Remove items in Desktop or through the MCP server** where you can. Desktop also cleans up translations, perspectives and relationships.
+- **When you edit TMDL by hand,** also remove the item from `cultures/*.tmdl`, perspectives, and the relationships that `unused` lists under a table.
+- **Check other consumers.** Other reports on the same model, DAX queries and Excel do not show up in these lists.
 
 ## The modeling MCP server
 
