@@ -447,6 +447,14 @@ const problemText = (graph: ModelGraph, problem: Problem): string => {
 	return `${where}: ${problem.message}`;
 };
 
+const REPORT_KINDS: ReadonlySet<NodeKind> = new Set(["visual", "page", "bookmark", "report", "file"]);
+
+export const fieldProblems = (graph: ModelGraph): ReadonlyArray<string> =>
+	graph.problems.flatMap((problem) => {
+		const kind = graph.nodes.get(problem.node)?.kind;
+		return kind !== undefined && REPORT_KINDS.has(kind) ? [problemText(graph, problem)] : [];
+	});
+
 export const checkMessage = (source: ModelSource): string => {
 	const { graph } = source;
 	const lines = graph.problems.map((problem) => ({ text: problemText(graph, problem), children: [] }));

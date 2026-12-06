@@ -1,14 +1,21 @@
-import { Console, Effect, HashMap, Option, Path } from "effect";
+import { Console, Effect, HashMap, Option, Path, Result } from "effect";
 import { Command, Flag } from "effect/cli";
 
 import { desktopOwnedPaths, modelCache, modelFolderOf, reportFolder } from "@pbirkit/core/build";
+import type { Config } from "@pbirkit/core/config";
 
+import { Layout } from "../layout.ts";
 import { errorMessage, exitWith } from "../messages.ts";
+import { renderFields, sameFields } from "../model/fields.ts";
+import { modelTmdl, readTextFile, reportFiles } from "../model/files.ts";
+import { modelGraph } from "../model/graph.ts";
+import { fieldProblems } from "../model/messages.ts";
+import { parseModel } from "../model/tmdl.ts";
 import { applyChanges } from "./apply.ts";
 import { checkSeed, keepCache, restoreCache } from "./cache.ts";
 import { configFiles, loadConfig } from "./config.ts";
 import { requireDesktopClosed, requireInside } from "./discard.ts";
-import { ConflictError, DiscardError } from "./errors.ts";
+import { BuildOutputError, ConflictError, DiscardError } from "./errors.ts";
 import { requireGitRepo } from "./git.ts";
 import { changedUnder, changesBetween, discardTrees, mergeTrees, pendingPorts } from "./merge.ts";
 import { desktopWarnings, summary } from "./messages.ts";
@@ -25,6 +32,7 @@ import {
 import type { BuildState } from "./snapshot.ts";
 import { modelLosses } from "./tmdl.ts";
 import { clearFolder, projectEntries, readTree } from "./tree.ts";
+import type { Tree } from "./tree.ts";
 
 const flags = {
 	config: Flag.File("config", { mustExist: true }).pipe(
@@ -49,6 +57,37 @@ const flags = {
 	),
 };
 
+const checkModel = Effect.fnUntraced(function* (configFile: string, config: Config, next: Tree) {
+	const path = yield* Path.Path;
+
+	const tmdl = Option.match(modelFolderOf(config), {
+		onNone: () => [],
+		onSome: (folder) => modelTmdl(next, folder),
+	});
+	if (tmdl.length === 0) return [];
+
+	const strict = config.model?.fields === "strict";
+	const folder = path.dirname(configFile);
+	const file = path.join(folder, Layout.fields);
+	const where = fromCwd(path, folder) === "." ? "" : ` in ${fromCwd(path, folder)}`;
+	const fix = `Run pbirkit model generate${where}.`;
+	const stale = Option.match(yield* readTextFile(file), {
+		onNone: () => (strict ? [`${fromCwd(path, file)} does not exist. ${fix}`] : []),
+		onSome: (text) =>
+			sameFields(text, renderFields(parseModel(tmdl)))
+				? []
+				: [`${fromCwd(path, file)} does not match the model. ${fix}`],
+	});
+	const fields = Result.match(yield* Effect.result(reportFiles(next, reportFolder(config))), {
+		onSuccess: (report) => fieldProblems(modelGraph({ tmdl, report })),
+		onFailure: (error) => [`skipped the field check: ${error.path}: ${error.detail}`],
+	});
+	const issues = [...stale, ...fields];
+
+	if (strict && issues.length > 0) return yield* new BuildOutputError({ issues });
+	return issues.map((issue) => `[WARN] build: ${issue}`);
+});
+
 const runBuild = Effect.fnUntraced(function* ({
 	config: configFlag,
 	out: outFlag,
@@ -70,6 +109,7 @@ const runBuild = Effect.fnUntraced(function* ({
 
 	const owned = desktopOwnedPaths(config);
 	const next = yield* buildTree(yield* configFiles(config), owned);
+	const modelWarnings = yield* checkModel(configFile, config, next);
 	const project = yield* readTree(paths.out);
 	const cache = modelCache(config);
 	if (Option.isSome(cache)) yield* checkSeed(cache.value);
@@ -166,7 +206,7 @@ const runBuild = Effect.fnUntraced(function* ({
 		snapshot: shown(id),
 	};
 	yield* Console.log(summary(outcome));
-	const warnings = desktopWarnings(outcome);
+	const warnings = [...desktopWarnings(outcome), ...modelWarnings];
 
 	return yield* warnings.length > 0 ? Console.error(warnings.join("\n")) : Effect.void;
 });

@@ -1,4 +1,4 @@
-import { Array, Record, String, Struct, URL as UrlSchema, Union, optionalKey } from "effect/Schema";
+import { Array, Literals, Record, String, Struct, URL as UrlSchema, Union, optionalKey } from "effect/Schema";
 
 import { EditorSettings } from "#schemas/editor-settings/1.0.0.ts";
 import { ModelReference } from "#schemas/model-reference/2.0.0.ts";
@@ -43,6 +43,7 @@ export const Model = Struct({
 	modelReference: optionalKey(ModelReference),
 	files: optionalKey(Record(String, Union([UrlSchema, String]))),
 	desktopOwned: optionalKey(Array(String)),
+	fields: optionalKey(Literals(["warn", "strict"])),
 });
 
 export type Model = typeof Model.Type;
