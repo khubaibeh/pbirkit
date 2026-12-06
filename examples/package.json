@@ -14,10 +14,10 @@
 		"open": "pbirkit desktop open",
 		"reload": "pbirkit desktop reload",
 		"shot": "pbirkit desktop shot --scale 2",
-		"generate": "node scripts/generate-fields.ts",
+		"generate": "pbirkit model generate",
 		"check": "vp check",
 		"typecheck": "pbirkit tree && tsc --noEmit -p .",
-		"ready": "vp check && pnpm typecheck && pnpm build"
+		"ready": "vp check && pbirkit model generate --check && pnpm typecheck && pnpm build"
 	},
 	"devDependencies": {
 		"@types/node": "^24.10.0",

@@ -17,10 +17,9 @@ examples/
     themes/ledger.ts     the custom theme
     resources.ts         the theme and the resource packages
     sitemap.ts           the page sections, for the navigation rail
-    fields.ts            every model field, written by scripts/generate-fields.ts
+    fields.ts            every model field, written by pbirkit model generate
   model/                 the semantic model as TMDL files
   data/                  the CSV files that the model loads
-  scripts/               the script that writes src/fields.ts from the TMDL files
 ```
 
 ## Data
