@@ -81,7 +81,7 @@
 	},
 	"scripts": {
 		"pbirkit": "node src/main.ts",
-		"typecheck": "tsgo --noEmit",
+		"typecheck": "tsrs --noEmit",
 		"build": "vp pack",
 		"prepack": "vp pack"
 	},

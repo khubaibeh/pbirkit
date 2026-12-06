@@ -31,7 +31,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 const main = fileURLToPath(new URL("../main.ts", import.meta.url));
 const core = fileURLToPath(new URL("../../../core", import.meta.url));
-const tsgo = fileURLToPath(new URL("../../../../node_modules/.bin/tsgo", import.meta.url));
+const tsrs = fileURLToPath(new URL("../../../../node_modules/.bin/tsrs", import.meta.url));
 
 const sourceConfig = `import { defineConfig } from "@pbirkit/core/config";
 import { SchemaUrl } from "@pbirkit/core/schemas/schema-url";
@@ -240,7 +240,7 @@ it("imports split modules, model assets and unmapped files without local depende
 	edit(join(out, "tsconfig.json"), (value) =>
 		value.replace('"pbirkit.config.ts"', '"pbirkit.config.ts", "other.ts"'),
 	);
-	const typecheck = () => spawnSync(tsgo, ["-p", out], { encoding: "utf8" });
+	const typecheck = () => spawnSync(tsrs, ["-p", out], { encoding: "utf8" });
 	expect(typecheck().status, typecheck().stdout).toBe(0);
 	rmSync(join(out, ".pbirkit"), { recursive: true });
 	expect(typecheck().status).not.toBe(0);
@@ -289,7 +289,7 @@ it("registers objects that the visual catalog lacks so the import still typechec
 	expect(readFileSync(join(out, "IMPORT.md"), "utf8")).toContain(
 		'page "first" visual "notes": objects.overflow is not a textbox object',
 	);
-	const typecheck = spawnSync(tsgo, ["-p", out], { encoding: "utf8" });
+	const typecheck = spawnSync(tsrs, ["-p", out], { encoding: "utf8" });
 	expect(typecheck.status, typecheck.stdout).toBe(0);
 });
 
@@ -380,7 +380,7 @@ it("types a Desktop base theme with fractional font sizes", () => {
 	expect(base).toContain('import { defineDesktopTheme } from "@pbirkit/core/schemas/theme";');
 	expect(base).toContain("export default defineDesktopTheme({");
 	expect(readFileSync(join(out, "src", "themes", "brand.ts"), "utf8")).toContain("export default {");
-	const typecheck = spawnSync(tsgo, ["-p", out], { encoding: "utf8" });
+	const typecheck = spawnSync(tsrs, ["-p", out], { encoding: "utf8" });
 	expect(typecheck.status, typecheck.stdout).toBe(0);
 });
 
@@ -518,7 +518,7 @@ it("writes helper calls only where they rebuild the same JSON and type check", (
 	);
 	expect(notes).toContain('amount: col("Sales", "Amount"),');
 	expect(notes).toContain('region: { Column: { Property: "Region", Expression: entity("Sales") } },');
-	expect(spawnSync(tsgo, ["-p", out], { encoding: "utf8" }).stdout).toBe("");
+	expect(spawnSync(tsrs, ["-p", out], { encoding: "utf8" }).stdout).toBe("");
 	const bytes = run(root, ["diff", "--bytes", "-c", config, "--target", project]);
 	expect(bytes.status, bytes.stdout).toBe(0);
 	rmSync(out, { recursive: true });
@@ -659,7 +659,7 @@ it("keeps the id for a group that names itself as its parent", () => {
 	expect(result.stderr).toContain("parent groups form a cycle");
 	const box = readFileSync(join(out, "src", "pages", "first", "visuals", "box", "index.ts"), "utf8");
 	expect(box).not.toContain("import _box");
-	expect(spawnSync(tsgo, ["-p", out], { encoding: "utf8" }).stdout).toBe("");
+	expect(spawnSync(tsrs, ["-p", out], { encoding: "utf8" }).stdout).toBe("");
 });
 
 it.each([
