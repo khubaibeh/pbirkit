@@ -1,4 +1,5 @@
 export * from "./bookmark.ts";
+export * from "./catalog.ts";
 export * from "./condition.ts";
 export * from "./expansion.ts";
 export * from "./expression.ts";
