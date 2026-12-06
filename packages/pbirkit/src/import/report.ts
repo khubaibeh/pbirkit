@@ -25,6 +25,7 @@ interface ReportInput {
 	readonly fallbacks: ReadonlyArray<Fallback>;
 	readonly ids: Ids;
 	readonly located: Located;
+	readonly fields: boolean;
 }
 
 interface Placed {
@@ -141,7 +142,7 @@ const groups = <A>(
 				...group.map((item) => `- ${line(item)}`),
 			]);
 
-export const importReport = ({ config, index, fallbacks, ids, located }: ReportInput): string => {
+export const importReport = ({ config, index, fallbacks, ids, located, fields }: ReportInput): string => {
 	const displayNames = new Map(index.pages.map((page) => [page.name, page.displayName]));
 
 	const idOf = (name: string) => {
@@ -201,6 +202,9 @@ export const importReport = ({ config, index, fallbacks, ids, located }: ReportI
 			`- Visuals: ${placed.length}, ${rawCount(placed.map(({ visual }) => visual))} kept as raw files`,
 			`- Bookmarks: ${entries.length}, ${rawCount(entries)} kept as raw files`,
 			`- Readable ids in \`${Layout.ids}\`: ${ids.paths.size}`,
+			...(fields
+				? [`- Typed fields in \`${Layout.fields}\`: run \`pbirkit model generate\` after a model change`]
+				: []),
 		]),
 		...section(
 			"## Files the import kept raw",

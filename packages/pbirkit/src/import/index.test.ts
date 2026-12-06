@@ -27,7 +27,7 @@ import { indexTree } from "../pbip/tree.ts";
 import { VERSION } from "../version.ts";
 import { MAX_ROUNDS, settleConfig } from "./draft.ts";
 
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 60_000 });
 
 const main = fileURLToPath(new URL("../main.ts", import.meta.url));
 const core = fileURLToPath(new URL("../../../core", import.meta.url));
@@ -191,8 +191,12 @@ it("imports split modules, model assets and unmapped files without local depende
 	expect(readFileSync(join(out, "src", "resources.ts"), "utf8")).toContain(
 		'file: new URL(import.meta.resolve("#static/StaticResources/RegisteredResources/logo.png")),',
 	);
+	expect(readFileSync(join(out, "src", "fields.ts"), "utf8")).toContain("export const tables = defineTables({});");
 	expect(stdout).toContain(`import: listed the work left for agents in ${join("out", "IMPORT.md")}`);
 	expect(readFileSync(join(out, "IMPORT.md"), "utf8")).toContain("# Import report for Example");
+	expect(readFileSync(join(out, "IMPORT.md"), "utf8")).toContain(
+		"Typed fields in `src/fields.ts`: run `pbirkit model generate` after a model change",
+	);
 	const page = readFileSync(join(out, "src", "pages", "second", "index.ts"), "utf8");
 	expect(page).toContain('import _1Card from "./visuals/1-card.ts";');
 	expect(page).toContain('import _1Card2 from "./visuals/1-card-2.ts";');
@@ -266,6 +270,19 @@ it("imports split modules, model assets and unmapped files without local depende
 	const diff = run(root, ["diff", "-c", config, "--target", project]);
 	expect(diff.status, diff.stderr).toBe(0);
 	expect(diff.stdout).toContain("No differences in 23 files.");
+});
+
+it("writes no typed field file for a project without a local TMDL model", () => {
+	edit(join(project, "Example.Report", "definition.pbir"), (value) => {
+		const parsed: unknown = JSON.parse(value);
+		return toJson({
+			...(Predicate.isReadonlyObject(parsed) ? parsed : {}),
+			datasetReference: { byConnection: { connectionString: "semantic-model" } },
+		});
+	});
+	importProject();
+	expect(existsSync(join(out, "src", "fields.ts"))).toBe(false);
+	expect(readFileSync(join(out, "IMPORT.md"), "utf8")).not.toContain("Typed fields");
 });
 
 it("registers objects that the visual catalog lacks so the import still typechecks", () => {

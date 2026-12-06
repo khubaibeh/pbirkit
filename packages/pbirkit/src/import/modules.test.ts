@@ -1,5 +1,8 @@
 import { expect, it } from "vite-plus/test";
 
+import { fieldMembers } from "../model/fields.ts";
+import { parseModel } from "../model/tmdl.ts";
+import { canonical } from "./helpers.ts";
 import { renderModule, swapsOf } from "./modules.ts";
 import { colorName, colorRoles, keyOf, nameScope, wordsOf } from "./names.ts";
 
@@ -486,4 +489,87 @@ it("names ids and colours as dotted keys without clashes", () => {
 	const roles = colorRoles([{ foreground: "#000000" }, { foreground: "#111111", dataColors: ["#000000"] }]);
 	expect([...roles]).toEqual([["#000000", "foreground"]]);
 	expect(colorName(roles, "#111111")).toBe("hex111111");
+});
+
+const SALES_TMDL = `table Sales
+	measure Total = 1
+	column Region
+`;
+
+const catalogSwaps = (idiomatic: boolean) => {
+	const model = parseModel([{ path: "tables/Sales.tmdl", text: SALES_TMDL }]);
+	const fields = new Map(fieldMembers(model).map(({ path, value }) => [canonical(value), path] as const));
+
+	return swapsOf({ value: {}, paths: new Map() }, new Map(), (color) => color, idiomatic, new Map(), fields);
+};
+
+const PROJECTION = {
+	queryState: {
+		Category: {
+			projections: [
+				{
+					field: {
+						Column: {
+							Property: "Region",
+							Expression: { SourceRef: { Entity: "Sales" } },
+						},
+					},
+					queryRef: "Sales.Region",
+					nativeQueryRef: "Region",
+					active: true,
+				},
+			],
+		},
+		Y: {
+			projections: [
+				{
+					field: { Measure: { Expression: { SourceRef: { Entity: "Sales" } }, Property: "Total" } },
+					queryRef: "Sales.Total",
+					nativeQueryRef: "Total",
+				},
+			],
+		},
+	},
+};
+
+it("renders catalog fields as typed field members with --idiomatic", () => {
+	const rendered = renderModule("src/pages/p/visuals/sales.ts", PROJECTION, () => "", {
+		idiomatic: true,
+		swaps: catalogSwaps(true),
+	});
+
+	expect(rendered).toContain('import { columns, measures } from "#/fields.ts";');
+	expect(rendered).toContain("columns.sales.region");
+	expect(rendered).toContain("measures.total");
+	expect(rendered).not.toContain('col("Sales", "Region")');
+	expect(rendered).not.toContain('measure("Sales", "Total")');
+});
+
+it("keeps fields outside the catalog as helper calls", () => {
+	const value = {
+		field: { Column: { Expression: { SourceRef: { Entity: "Sales" } }, Property: "Missing" } },
+		alias: { Column: { Expression: { SourceRef: { Source: "s" } }, Property: "Region" } },
+	};
+	const rendered = renderModule("src/pages/p/visuals/sales.ts", value, () => "", {
+		idiomatic: true,
+		swaps: catalogSwaps(true),
+	});
+
+	expect(rendered).toContain('col("Sales", "Missing")');
+	expect(rendered).toContain('col(alias("s"), "Region")');
+	expect(rendered).not.toContain("columns.sales");
+});
+
+it("keeps helper calls for catalog fields without --idiomatic", () => {
+	const value = {
+		field: { Column: { Expression: { SourceRef: { Entity: "Sales" } }, Property: "Region" } },
+	};
+	const rendered = renderModule("src/pages/p/visuals/sales.ts", value, () => "", {
+		idiomatic: false,
+		swaps: catalogSwaps(false),
+	});
+
+	expect(rendered).toContain('Property: "Region"');
+	expect(rendered).not.toContain("columns.sales.region");
+	expect(rendered).not.toContain("#/fields.ts");
 });

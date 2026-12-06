@@ -56,6 +56,19 @@ const optional = <A>(value: A | undefined): ReadonlyArray<A> => Option.toArray(O
 const isPlainObject = (value: unknown): value is Raw =>
 	Predicate.isObject(value) && Object.getPrototypeOf(value) === Object.prototype;
 
+const sorted = (value: unknown): unknown =>
+	Arr.isArray(value)
+		? value.map(sorted)
+		: isPlainObject(value)
+			? Object.fromEntries(
+					Object.keys(value)
+						.toSorted()
+						.map((key) => [key, sorted(value[key])] as const),
+				)
+			: value;
+
+export const canonical = (value: unknown): string => JSON.stringify(sorted(value));
+
 const same = (left: unknown, right: unknown): boolean => {
 	if (Object.is(left, right)) return true;
 	if (Arr.isArray(left))

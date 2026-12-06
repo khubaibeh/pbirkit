@@ -16,10 +16,14 @@ import { fileKey, treeFile } from "../build/tree.ts";
 import type { TreeFile } from "../build/tree.ts";
 import { CORE_PACKAGE } from "../core-package.ts";
 import { Layout } from "../layout.ts";
+import { fieldMembers, renderFields } from "../model/fields.ts";
+import { modelTmdl } from "../model/files.ts";
+import { parseModel } from "../model/tmdl.ts";
 import type { Project } from "../pbip/project.ts";
 import { fileJson } from "../pbip/tree.ts";
 import { VERSION } from "../version.ts";
 import type { Fallback } from "./draft.ts";
+import { canonical } from "./helpers.ts";
 import {
 	colorName,
 	colorRoles,
@@ -221,6 +225,7 @@ export const renderModule = (
 	} = {},
 ): string => {
 	const imports = new Map<string, string>();
+	const named = new Map<string, Map<string, string>>();
 	const names = new Set<string>();
 	const importName = (target: string): string => {
 		const known = imports.get(target);
@@ -233,6 +238,19 @@ export const renderModule = (
 		imports.set(target, name);
 		return name;
 	};
+	const exportName = (target: string, exported: string): string => {
+		const known = named.get(target)?.get(exported);
+		if (known !== undefined) return known;
+		let name = exported;
+		for (let suffix = 2; names.has(name); suffix += 1) name = `${exported}_${suffix}`;
+		names.add(name);
+		const entries = named.get(target) ?? new Map<string, string>();
+		named.set(target, entries);
+		entries.set(exported, name);
+		return name;
+	};
+	const localName = (target: string, exported: string | undefined): string =>
+		exported === undefined ? importName(target) : exportName(target, exported);
 
 	const hugged = (name: string, args: ReadonlyArray<Node>, depth: number): Option.Option<string> =>
 		Option.all({
@@ -251,7 +269,8 @@ export const renderModule = (
 		Node.$match(node, {
 			Scalar: ({ text }) => text,
 			Module: ({ file: target }) => importName(target),
-			Member: ({ file: target, path }) => `${importName(target)}${memberPath(path)}`,
+			Member: ({ file: target, path, exportName: exported }) =>
+				`${localName(target, exported)}${memberPath(path)}`,
 			Url: ({ url }) => urlText(file, assetOf(url), isFolder(url)),
 			Constant: ({ name }) => name,
 			Call: ({ name, args }) =>
@@ -285,7 +304,7 @@ export const renderModule = (
 			: definer === undefined
 				? definerOf(value)
 				: { definer, value };
-	const tree = toNode(defined?.value ?? value, idiomatic, { ...swaps, nameOf: importName });
+	const tree = toNode(defined?.value ?? value, idiomatic, { ...swaps, nameOf: localName });
 	const used = [...new Set(helperNames(tree))].toSorted();
 	const body = render(tree, 0);
 	const lines = [
@@ -295,6 +314,15 @@ export const renderModule = (
 			PACKAGE_EXPORTS.has(target)
 				? `import { ${name} } from ${JSON.stringify(target)};`
 				: `import ${name} from ${JSON.stringify(specifierOf(file, target))};`,
+		),
+		...Array.from(
+			named,
+			([target, entries]) =>
+				`import { ${Array.from(entries, ([exported, name]) =>
+					exported === name ? exported : `${exported} as ${name}`,
+				)
+					.toSorted()
+					.join(", ")} } from ${JSON.stringify(specifierOf(file, target))};`,
 		),
 	];
 	return [
@@ -612,12 +640,23 @@ export const swapsOf = (
 	colors: (color: string) => string,
 	idiomatic: boolean,
 	targets: ReadonlyMap<string, string> = new Map(),
+	fields: ReadonlyMap<string, ReadonlyArray<string>> = new Map(),
 ): ModuleSwaps => {
 	const idMember = (value: string) =>
 		Option.map(Option.fromUndefinedOr(ids.paths.get(value)), (path) => {
 			const target = targets.get(value);
 			return target === undefined ? new ModuleMember(Layout.ids, path) : new ModuleMember(target, ["name"]);
 		});
+
+	const fieldMember = (value: unknown) =>
+		idiomatic && Predicate.isObject(value) && !Arr.isArray(value)
+			? Option.flatMap(Option.fromUndefinedOr(fields.get(canonical(value))), (path) =>
+					Option.map(
+						Option.fromUndefinedOr(path[0]),
+						(exported) => new ModuleMember(Layout.fields, path.slice(1), exported),
+					),
+				)
+			: Option.none();
 
 	const imageCall = (value: unknown) =>
 		ImageItem(value).pipe(
@@ -630,10 +669,12 @@ export const swapsOf = (
 	return {
 		swapKey: idMember,
 		swap: (value, helper) => {
+			const member = fieldMember(value);
+			if (Option.isSome(member)) return member;
 			if (typeof value !== "string") return idiomatic ? imageCall(value) : Option.none();
 
-			const member = Option.orElse(idMember(value), () => schemaMember(value));
-			if (Option.isSome(member) || !idiomatic || helper !== "solid" || !isColor(value)) return member;
+			const known = Option.orElse(idMember(value), () => schemaMember(value));
+			if (Option.isSome(known) || !idiomatic || helper !== "solid" || !isColor(value)) return known;
 
 			return Option.some(new ModuleMember(Layout.palette, [colors(value)]));
 		},
@@ -715,6 +756,8 @@ export const importFiles = (
 ): ImportFiles => {
 	const assetOf = (url: URL) => assetPath(project, projectPath(project, url));
 	const names = namesOf(index, (path) => fileJson(project.tree, path));
+	const tmdl = project.model === undefined ? [] : modelTmdl(project.tree, project.model);
+	const model = tmdl.length === 0 ? undefined : parseModel(tmdl);
 	const { modules, root, images, located, targets } = projectModules(config, names, grouped);
 	const ids = idsOf(index, names);
 	const roles = colorRoles(themesOf(config));
@@ -723,8 +766,12 @@ export const importFiles = (
 		used.add(color);
 		return colorName(roles, color);
 	};
-	const swaps = swapsOf(ids, images, colorOf, idiomatic);
-	const linkSwaps = swapsOf(ids, images, colorOf, idiomatic, targets);
+	const fields =
+		model === undefined
+			? new Map<string, ReadonlyArray<string>>()
+			: new Map(fieldMembers(model).map(({ path, value }) => [canonical(value), path] as const));
+	const swaps = swapsOf(ids, images, colorOf, idiomatic, new Map(), fields);
+	const linkSwaps = swapsOf(ids, images, colorOf, idiomatic, targets, fields);
 	const render = (file: string, value: unknown, options: Parameters<typeof renderModule>[3] = {}) =>
 		treeFile(file, encoder.encode(renderModule(file, value, assetOf, { idiomatic, ...options })));
 
@@ -740,7 +787,11 @@ export const importFiles = (
 	const shared = [
 		...(ids.paths.size === 0 ? [] : [render(Layout.ids, ids.value)]),
 		...(used.size === 0 ? [] : [render(Layout.palette, paletteOf(roles, used))]),
-		treeFile(Layout.report, encoder.encode(importReport({ config, index, fallbacks, ids, located }))),
+		...(model === undefined ? [] : [treeFile(Layout.fields, encoder.encode(renderFields(model)))]),
+		treeFile(
+			Layout.report,
+			encoder.encode(importReport({ config, index, fallbacks, ids, located, fields: tmdl.length > 0 })),
+		),
 	];
 
 	const sources = Array.from(HashMap.values(project.tree));
