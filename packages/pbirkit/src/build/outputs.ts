@@ -110,11 +110,10 @@ const readSource = Effect.fnUntraced(function* (source: string, target: string) 
 		.pipe(Effect.mapError((error) => new SourceReadError({ source, target, detail: error.message })));
 });
 
-const readFolder = Effect.fnUntraced(function* (sourceFolder: URL, target: string) {
+export const sourceFolderEntries = Effect.fnUntraced(function* (root: string, target: string) {
 	const fs = yield* FileSystem.FileSystem;
 	const path = yield* Path.Path;
 
-	const root = yield* toFilePath(sourceFolder, target);
 	const fail = (error: { readonly message: string }) =>
 		new SourceReadError({ source: root, target, detail: error.message });
 
@@ -122,9 +121,20 @@ const readFolder = Effect.fnUntraced(function* (sourceFolder: URL, target: strin
 		.map((entry) => toPosix(path, entry))
 		.filter((entry) => !entry.split("/").includes(".git"));
 	const ignored = yield* ignoredBy(root, target, entries);
+
+	return entries.filter((entry) => !ignored.has(entry));
+});
+
+const readFolder = Effect.fnUntraced(function* (sourceFolder: URL, target: string) {
+	const fs = yield* FileSystem.FileSystem;
+	const path = yield* Path.Path;
+
+	const root = yield* toFilePath(sourceFolder, target);
+	const fail = (error: { readonly message: string }) =>
+		new SourceReadError({ source: root, target, detail: error.message });
 	const files: Array<TreeFile> = [];
 
-	for (const entry of entries.filter((item) => !ignored.has(item))) {
+	for (const entry of yield* sourceFolderEntries(root, target)) {
 		const source = path.join(root, entry);
 		if ((yield* fs.stat(source).pipe(Effect.mapError(fail))).type !== "File") continue;
 

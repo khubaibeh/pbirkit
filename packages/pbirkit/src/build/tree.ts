@@ -17,6 +17,23 @@ const DESKTOP_ONLY = ["/.pbi/localsettings.json", "/.pbi/cache.abf"];
 
 export const fileKey = (path: string): string => path.toLowerCase();
 
+const decoder = new TextDecoder();
+
+export const textFiles = (
+	tree: Tree,
+	prefix: string,
+	extension: string,
+): ReadonlyArray<{ readonly path: string; readonly text: string }> => {
+	const start = fileKey(prefix);
+	return Array.from(HashMap.values(tree))
+		.filter((file) => fileKey(file.path).startsWith(start) && fileKey(file.path).endsWith(extension))
+		.map((file) => ({
+			path: file.path.slice(prefix.length),
+			text: decoder.decode(file.bytes).replace(/^\uFEFF/u, ""),
+		}))
+		.toSorted((left, right) => (left.path < right.path ? -1 : 1));
+};
+
 export const isOwned = (owned: ReadonlyArray<string>, path: string): boolean =>
 	owned.some((entry) =>
 		entry.endsWith("/") ? fileKey(path).startsWith(fileKey(entry)) : fileKey(path) === fileKey(entry),
