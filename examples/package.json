@@ -16,13 +16,13 @@
 		"shot": "pbirkit desktop shot --scale 2",
 		"generate": "node scripts/generate-fields.ts",
 		"check": "vp check",
-		"typecheck": "pbirkit tree && tsc --noEmit -p .",
+		"typecheck": "pbirkit tree && tsrs --noEmit -p .",
 		"ready": "vp check && pnpm typecheck && pnpm build"
 	},
 	"devDependencies": {
 		"@types/node": "^24.10.0",
 		"pbirkit": "0.3.1",
-		"typescript": "^7.0.2",
+		"tsrs": "7.1.0-beta.tsrs9",
 		"vite-plus": "1.6.0"
 	},
 	"devEngines": {

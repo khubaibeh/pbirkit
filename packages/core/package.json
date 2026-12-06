@@ -31,7 +31,7 @@
 	},
 	"scripts": {
 		"visual-objects": "node scripts/visual-objects.ts",
-		"typecheck": "tsgo --noEmit"
+		"typecheck": "tsrs --noEmit"
 	},
 	"dependencies": {
 		"@microsoft/powerbi-core-visual-schema": "catalog:",
